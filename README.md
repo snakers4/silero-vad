@@ -74,7 +74,7 @@ If you are planning to run the VAD using solely the `onnx-runtime`, it will run 
 </details>
 
 **Using pip**:
-`pip install silero-vad[audio]` (or plain `pip install silero-vad` if you load audio yourself)
+`pip install "silero-vad[audio]"` (or plain `pip install silero-vad` if you load audio yourself)
 
 ```python3
 from silero_vad import load_silero_vad, read_audio, get_speech_timestamps
