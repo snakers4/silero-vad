@@ -262,7 +262,9 @@ def save_audio(path: str, tensor: torch.Tensor, sampling_rate: int = 16000):
 
 def init_jit_model(model_path: str,
                    device=torch.device('cpu')):
-    model = torch.jit.load(model_path, map_location=device)
+    # Python's file API also handles Unicode paths on Windows.
+    with open(model_path, 'rb') as model_file:
+        model = torch.jit.load(model_file, map_location=device)
     model.eval()
     return model
 

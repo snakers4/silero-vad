@@ -1,6 +1,16 @@
 from silero_vad import load_silero_vad, read_audio, get_speech_timestamps, collect_chunks
+from silero_vad.utils_vad import init_jit_model
 import torch
 torch.set_num_threads(1)
+
+def test_jit_model_unicode_path(tmp_path):
+    model_path = tmp_path / "语音模型.jit"
+    with model_path.open("wb") as model_file:
+        torch.jit.save(torch.jit.script(torch.nn.Identity()), model_file)
+
+    model = init_jit_model(str(model_path))
+    sample = torch.ones(1)
+    assert torch.equal(model(sample), sample)
 
 def test_jit_model():
     model = load_silero_vad(onnx=False)
