@@ -97,3 +97,19 @@ def test_multichannel_audio_is_rejected_like_stock():
             get_speech_timestamps(stereo, stock, sampling_rate=16000)
         with pytest.raises(ValueError, match="More than one dimension"):
             get_speech_timestamps_sequence(stereo, seq, sampling_rate=16000)
+
+
+@pytest.mark.parametrize("sampling_rate", [32000, 48000])
+@pytest.mark.parametrize("return_seconds", [False, True])
+def test_speech_end_with_partial_decimation_step(sampling_rate, return_seconds):
+    # The first second of the fixture is speech. Remove a sample so that
+    # mapping the decimated length back to the input rate would overshoot.
+    audio = read_audio(WAVS[0])[:16000].repeat(sampling_rate // 16000)[:-1]
+    expected_end = len(audio) / sampling_rate if return_seconds else len(audio)
+    stock, seq = _load_models()
+    for get_timestamps, model in (
+        (get_speech_timestamps, stock),
+        (get_speech_timestamps_sequence, seq),
+    ):
+        spans = get_timestamps(audio, model, sampling_rate=sampling_rate, return_seconds=return_seconds)
+        assert spans == [{"start": 0, "end": expected_end}]
