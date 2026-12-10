@@ -173,6 +173,7 @@ def get_speech_timestamps_sequence(audio,
     """
     audio = _to_numpy_1d(audio)
 
+    original_audio_length_samples = audio.size
     if sampling_rate > 16000 and (sampling_rate % 16000 == 0):
         step = sampling_rate // 16000
         sampling_rate = 16000
@@ -204,4 +205,5 @@ def get_speech_timestamps_sequence(audio,
         use_max_poss_sil_at_max_speech=use_max_poss_sil_at_max_speech,
         audio_length_samples=audio_length_samples,
         step=step,
+        original_audio_length_samples=original_audio_length_samples,
     )

@@ -367,6 +367,7 @@ def get_speech_timestamps(audio: torch.Tensor,
         if len(audio.shape) > 1:
             raise ValueError("More than one dimension in audio. Are you trying to process audio with 2 channels?")
 
+    original_audio_length_samples = len(audio)
     if sampling_rate > 16000 and (sampling_rate % 16000 == 0):
         step = sampling_rate // 16000
         sampling_rate = 16000
@@ -415,6 +416,7 @@ def get_speech_timestamps(audio: torch.Tensor,
         use_max_poss_sil_at_max_speech=use_max_poss_sil_at_max_speech,
         audio_length_samples=audio_length_samples,
         step=step,
+        original_audio_length_samples=original_audio_length_samples,
     )
 
 
@@ -432,7 +434,8 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
                                      min_silence_at_max_speech: int = 98,
                                      use_max_poss_sil_at_max_speech: bool = True,
                                      audio_length_samples: int = None,
-                                     step: int = 1):
+                                     step: int = 1,
+                                     original_audio_length_samples: int = None):
     """
     Convert a sequence of per-frame speech probabilities into speech timestamps.
 
@@ -443,13 +446,17 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
         in order. window_size_samples is 512 for 16000 Hz and 256 for 8000 Hz.
 
     audio_length_samples: int (default - None)
-        Total number of samples in the original audio (at ``sampling_rate``).
+        Number of audio samples at the model's ``sampling_rate``, before padding.
         If None, it is estimated as len(speech_probs) * window_size_samples.
 
     step: int (default - 1)
         Decimation step applied to the input audio before framing (used when
         the caller down-sampled a multiple-of-16000 rate to 16000). Output
         sample coordinates are multiplied by ``step`` to map back.
+
+    original_audio_length_samples: int (default - None)
+        Exact input length before decimation. If omitted, each model-rate
+        sample is assumed to represent a full decimation step.
 
     All other parameters match ``get_speech_timestamps``.
 
@@ -461,6 +468,8 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
     window_size_samples = 512 if sampling_rate == 16000 else 256
     if audio_length_samples is None:
         audio_length_samples = len(speech_probs) * window_size_samples
+    if original_audio_length_samples is None:
+        original_audio_length_samples = audio_length_samples * step
 
     min_speech_samples = sampling_rate * min_speech_duration_ms / 1000
     speech_pad_samples = sampling_rate * speech_pad_ms / 1000
@@ -576,14 +585,14 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
             speech['end'] = int(min(audio_length_samples, speech['end'] + speech_pad_samples))
 
     if return_seconds:
-        audio_length_seconds = audio_length_samples / sampling_rate
+        audio_length_seconds = original_audio_length_samples / (sampling_rate * step)
         for speech_dict in speeches:
             speech_dict['start'] = max(round(speech_dict['start'] / sampling_rate, time_resolution), 0)
             speech_dict['end'] = min(round(speech_dict['end'] / sampling_rate, time_resolution), audio_length_seconds)
     elif step > 1:
         for speech_dict in speeches:
             speech_dict['start'] *= step
-            speech_dict['end'] *= step
+            speech_dict['end'] = min(speech_dict['end'] * step, original_audio_length_samples)
 
     if visualize_probs:
         make_visualization(speech_probs, window_size_samples / sampling_rate)
