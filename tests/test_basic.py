@@ -1,4 +1,5 @@
 from silero_vad import load_silero_vad, read_audio, get_speech_timestamps, collect_chunks
+from silero_vad import drop_chunks
 import torch
 torch.set_num_threads(1)
 
@@ -32,3 +33,15 @@ def test_collect_chunks_without_speech():
     assert out.dtype == wav.dtype
     out = collect_chunks(speech_timestamps, wav, seconds=True, sampling_rate=16000)
     assert out.shape == (0,)
+
+def test_drop_overlapping_chunks():
+    wav = torch.arange(12)
+    intervals = [
+        {"start": 4, "end": 6},
+        {"start": 2, "end": 8},
+        {"start": 7, "end": 10},
+    ]
+    assert drop_chunks(intervals, wav).tolist() == [0, 1, 10, 11]
+    # A contained interval must not move the end of the removed region back.
+    nested = [{"start": 2, "end": 8}, {"start": 4, "end": 6}]
+    assert drop_chunks(nested, wav).tolist() == [0, 1, 8, 9, 10, 11]
