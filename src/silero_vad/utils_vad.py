@@ -758,7 +758,8 @@ def drop_chunks(tss: List[dict],
     Parameters
     ----------
     tss: List[dict]
-        Coordinate list of the clips to drop from from the audio.
+        Coordinate list of the clips to drop from the audio. Intervals may
+        overlap and need not be sorted.
     wav: torch.Tensor, one dimensional
         One dimensional float torch.Tensor, containing the audio to clip.
     seconds: bool (default - False)
@@ -786,9 +787,10 @@ def drop_chunks(tss: List[dict],
 
     _tss = _seconds_to_samples_tss(tss, sampling_rate) if seconds else tss
 
-    for i in _tss:
-        chunks.append((wav[cur_start: i['start']]))
-        cur_start = i['end']
+    for interval in sorted(_tss, key=lambda item: item['start']):
+        if interval['start'] > cur_start:
+            chunks.append(wav[cur_start:interval['start']])
+        cur_start = max(cur_start, interval['end'])
 
     chunks.append(wav[cur_start:])
 
