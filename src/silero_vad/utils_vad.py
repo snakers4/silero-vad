@@ -95,7 +95,7 @@ class OnnxWrapper():
 
         if sr not in self.sample_rates:
             raise ValueError(f"Supported sampling rates: {self.sample_rates} (or multiply of 16000)")
-        if sr / x.shape[1] > 31.25:
+        if x.shape[1] < sr / 31.25:
             raise ValueError("Input audio chunk is too short")
 
         return x, sr
