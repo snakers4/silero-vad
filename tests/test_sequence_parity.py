@@ -97,3 +97,14 @@ def test_multichannel_audio_is_rejected_like_stock():
             get_speech_timestamps(stereo, stock, sampling_rate=16000)
         with pytest.raises(ValueError, match="More than one dimension"):
             get_speech_timestamps_sequence(stereo, seq, sampling_rate=16000)
+
+
+@pytest.mark.parametrize("max_frames", [0, -1])
+def test_nonpositive_max_frames(max_frames):
+    audio = np.zeros(1024, dtype=np.float32)
+    with pytest.raises(ValueError, match="max_frames"):
+        load_silero_vad(sequence=True, max_frames=max_frames)
+
+    _, seq = _load_models()
+    with pytest.raises(ValueError, match="max_frames"):
+        get_speech_timestamps_sequence(audio, seq, max_frames=max_frames)
