@@ -329,8 +329,9 @@ def get_speech_timestamps(audio: torch.Tensor,
     return_seconds: bool (default - False)
         whether return timestamps in seconds (default - samples)
 
-    time_resolution: bool (default - 1)
-        time resolution of speech coordinates when requested as seconds
+    time_resolution: int (default - 1)
+        Decimal places for timestamps in seconds. If rounding would exceed the
+        clip duration, the unrounded boundary is used instead.
 
     visualize_probs: bool (default - False)
         whether draw prob hist or not
@@ -577,9 +578,19 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
 
     if return_seconds:
         audio_length_seconds = audio_length_samples / sampling_rate
+
+        def to_seconds(sample):
+            seconds = sample / sampling_rate
+            rounded = round(seconds, time_resolution)
+            # Use the same rule for both boundaries: clamping only the end
+            # can put a short final segment's rounded start after its end.
+            if rounded > audio_length_seconds:
+                return min(seconds, audio_length_seconds)
+            return rounded
+
         for speech_dict in speeches:
-            speech_dict['start'] = max(round(speech_dict['start'] / sampling_rate, time_resolution), 0)
-            speech_dict['end'] = min(round(speech_dict['end'] / sampling_rate, time_resolution), audio_length_seconds)
+            speech_dict['start'] = to_seconds(speech_dict['start'])
+            speech_dict['end'] = to_seconds(speech_dict['end'])
     elif step > 1:
         for speech_dict in speeches:
             speech_dict['start'] *= step
