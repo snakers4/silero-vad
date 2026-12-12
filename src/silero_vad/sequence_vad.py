@@ -103,6 +103,8 @@ class SileroVADSequence:
             raise ValueError(
                 f"Unsupported sampling_rate {sampling_rate}; supported: {sorted(RATE_CONFIG)}"
             )
+        if max_frames <= 0:
+            raise ValueError("max_frames must be positive")
         import onnxruntime as ort
 
         options = ort.SessionOptions()
@@ -133,6 +135,8 @@ class SileroVADSequence:
             )
         if max_frames is None:
             max_frames = self.max_frames
+        if max_frames <= 0:
+            raise ValueError("max_frames must be positive")
         frame_samples, context_samples = RATE_CONFIG[sampling_rate]
 
         hidden = np.zeros((1, 1, 128), dtype=np.float32)
