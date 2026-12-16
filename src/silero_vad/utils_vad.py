@@ -83,14 +83,14 @@ class OnnxWrapper():
             self.sample_rates = [8000, 16000]
 
     def _validate_input(self, x, sr: int):
-        if x.dim() == 1:
-            x = x.unsqueeze(0)
-        if x.dim() > 2:
-            raise ValueError(f"Too many dimensions for input audio chunk {x.dim()}")
+        if x.ndim == 1:
+            x = x[None, :]
+        if x.ndim > 2:
+            raise ValueError(f"Too many dimensions for input audio chunk {x.ndim}")
 
         if sr != 16000 and (sr % 16000 == 0):
             step = sr // 16000
-            x = x[:,::step]
+            x = x[:, ::step]
             sr = 16000
 
         if sr not in self.sample_rates:
@@ -101,13 +101,13 @@ class OnnxWrapper():
         return x, sr
 
     def reset_states(self, batch_size=1):
-        self._state = torch.zeros((2, batch_size, 128)).float()
-        self._context = torch.zeros(0)
+        self._state = np.zeros((2, batch_size, 128), dtype=np.float32)
+        self._context = np.zeros(0, dtype=np.float32)
         self._last_sr = 0
         self._last_batch_size = 0
 
-    def __call__(self, x, sr: int):
-
+    def predict_numpy(self, x, sr: int):
+        x = np.asarray(x, dtype=np.float32)
         x, sr = self._validate_input(x, sr)
         num_samples = 512 if sr == 16000 else 256
 
@@ -125,14 +125,14 @@ class OnnxWrapper():
             self.reset_states(batch_size)
 
         if not len(self._context):
-            self._context = torch.zeros(batch_size, context_size)
+            self._context = np.zeros((batch_size, context_size), dtype=np.float32)
 
-        x = torch.cat([self._context, x], dim=1)
+        x = np.concatenate([self._context, x], axis=1)
         if sr in [8000, 16000]:
-            ort_inputs = {'input': x.numpy(), 'state': self._state.numpy(), 'sr': np.array(sr, dtype='int64')}
+            ort_inputs = {'input': x, 'state': self._state, 'sr': np.array(sr, dtype='int64')}
             ort_outs = self.session.run(None, ort_inputs)
             out, state = ort_outs
-            self._state = torch.from_numpy(state)
+            self._state = state
         else:
             raise ValueError()
 
@@ -140,8 +140,12 @@ class OnnxWrapper():
         self._last_sr = sr
         self._last_batch_size = batch_size
 
-        out = torch.from_numpy(out)
         return out
+
+    def __call__(self, x, sr: int):
+        x_np = x.cpu().numpy() if isinstance(x, torch.Tensor) else x
+        out = self.predict_numpy(x_np, sr)
+        return torch.from_numpy(out)
 
     def audio_forward(self, x, sr: int):
         outs = []
