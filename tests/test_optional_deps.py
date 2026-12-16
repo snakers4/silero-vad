@@ -36,12 +36,14 @@ def test_import_does_not_pull_optional_packages():
 
 
 def test_onnxruntime_imported_only_when_a_session_is_built():
-    """Reaching the sequence module must not yet import onnxruntime."""
+    """Reaching the sequence module or TorchScript sequence must not import onnxruntime."""
     code = ("import silero_vad, sys; "
             "silero_vad.get_speech_timestamps_sequence; "
             "assert 'silero_vad.sequence_vad' in sys.modules, 'lazy attr did not import the module'; "
             "assert 'onnxruntime' not in sys.modules, 'onnxruntime imported at module level'; "
             "silero_vad.load_silero_vad(sequence=True); "
+            "assert 'onnxruntime' not in sys.modules, 'torch sequence imported onnxruntime'; "
+            "silero_vad.load_silero_vad(onnx=True, sequence=True); "
             "assert 'onnxruntime' in sys.modules, 'onnxruntime never imported'")
     _run_python(code)
 
@@ -50,9 +52,15 @@ def test_lazy_sequence_attributes_still_resolve():
     import silero_vad
 
     assert "get_speech_timestamps_sequence" in dir(silero_vad)
-    from silero_vad import SileroVADSequence, get_speech_timestamps_sequence
+    assert "SileroVADSequenceTorch" in dir(silero_vad)
+    from silero_vad import (
+        SileroVADSequence,
+        SileroVADSequenceTorch,
+        get_speech_timestamps_sequence,
+    )
 
     assert SileroVADSequence is silero_vad.SileroVADSequence
+    assert SileroVADSequenceTorch is silero_vad.SileroVADSequenceTorch
     assert callable(get_speech_timestamps_sequence)
 
     with pytest.raises(AttributeError):
