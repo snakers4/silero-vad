@@ -125,7 +125,7 @@ class WavReader {
                 int sample;
                 for (int i = 0; i < num_data; ++i) {
                     fread(&sample, 1, sizeof(int), fp);
-                    data_[i] = static_cast<float>(sample) / 32768;
+                    data_[i] = static_cast<float>(sample) / 2147483648.0f;
                 }
             }
             else if (header.format == 3) // IEEE-float
