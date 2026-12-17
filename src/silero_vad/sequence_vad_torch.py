@@ -188,8 +188,6 @@ class SileroVADSequenceTorch:
         Device to run the scripted model on.
     """
 
-    _accepts_torch_tensor = True
-
     def __init__(
         self,
         path: str,

@@ -13,9 +13,8 @@ from silero_vad.utils_vad import (get_speech_timestamps,
                                   collect_chunks,
                                   drop_chunks)
 
-# The sequence path may need optional extras (numpy/onnxruntime for ONNX), so
-# these attributes are imported on first access instead of at package import
-# time (PEP 562).
+# The sequence path needs numpy and onnxruntime, which are optional extras, so
+# it is imported on first access instead of at package import time (PEP 562).
 _LAZY_SEQUENCE_ATTRS = ('SileroVADSequence', 'get_speech_timestamps_sequence')
 _LAZY_TORCH_SEQUENCE_ATTRS = ('SileroVADSequenceTorch',)
 

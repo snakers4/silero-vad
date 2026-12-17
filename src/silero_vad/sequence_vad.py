@@ -17,6 +17,8 @@ The module is intentionally torch-free (only numpy + onnxruntime) so it can be
 imported and used on worker threads without pulling in torch.
 """
 
+import numpy as np
+
 from .utils_vad import get_speech_timestamps_from_probs
 
 # (frame_samples, context_samples) per supported sample rate.
@@ -29,7 +31,7 @@ STATE_SHAPE = (2, 1, 128)
 DEFAULT_MAX_FRAMES = 512
 
 
-def frame_blocks(audio,
+def frame_blocks(audio: np.ndarray,
                  frame_samples: int,
                  context_samples: int,
                  max_frames: int):
@@ -39,8 +41,6 @@ def frame_blocks(audio,
     frame (zeros for the very first frame), matching the streaming model's
     internal context handling. The final frame is zero-padded to a full frame.
     """
-    import numpy as np
-
     frame_count = (audio.size + frame_samples - 1) // frame_samples
     previous_context = np.zeros(context_samples, dtype=np.float32)
     for first_frame in range(0, frame_count, max_frames):
@@ -60,10 +60,8 @@ def frame_blocks(audio,
         yield np.concatenate((contexts, frames), axis=1)
 
 
-def _to_numpy_1d(audio):
+def _to_numpy_1d(audio) -> np.ndarray:
     """Convert audio (numpy array, torch tensor, or sequence) to 1-D float32."""
-    import numpy as np
-
     if isinstance(audio, np.ndarray):
         arr = audio
     elif hasattr(audio, "detach"):  # torch.Tensor without importing torch
@@ -120,17 +118,15 @@ class SileroVADSequence:
         self.max_frames = max_frames
 
     def audio_forward(self,
-                      audio,
+                      audio: np.ndarray,
                       sampling_rate: int = 16000,
-                      max_frames: int = None):
+                      max_frames: int = None) -> np.ndarray:
         """Return a 1-D float32 array of per-frame speech probabilities.
 
         Runs the model as a single ONNX call per block of up to ``max_frames``
         frames, so the Python loop iterates only ceil(num_frames / max_frames)
         times instead of once per frame.
         """
-        import numpy as np
-
         if sampling_rate not in RATE_CONFIG:
             raise ValueError(
                 f"Unsupported sampling_rate {sampling_rate}; supported: {sorted(RATE_CONFIG)}"
@@ -151,16 +147,6 @@ class SileroVADSequence:
         if not probabilities:
             return np.zeros(0, dtype=np.float32)
         return np.concatenate(probabilities).reshape(-1)
-
-
-def _normalize_1d_tensor(audio):
-    """Squeeze leading singleton dims on a tensor without importing torch."""
-    tensor = audio.detach()
-    while tensor.ndim > 1 and tensor.shape[0] == 1:
-        tensor = tensor[0]
-    if tensor.ndim > 1:
-        raise ValueError("More than one dimension in audio. Are you trying to process audio with 2 channels?")
-    return tensor.reshape(-1)
 
 
 def get_speech_timestamps_sequence(audio,
@@ -185,11 +171,7 @@ def get_speech_timestamps_sequence(audio,
     ``load_silero_vad(onnx=True, sequence=True)``). Produces the same speech
     timestamps as the stock streaming path without a per-frame Python loop.
     """
-    use_tensor = getattr(model, "_accepts_torch_tensor", False) and hasattr(audio, "detach")
-    if use_tensor:
-        audio = _normalize_1d_tensor(audio)
-    else:
-        audio = _to_numpy_1d(audio)
+    audio = _to_numpy_1d(audio)
 
     if sampling_rate > 16000 and (sampling_rate % 16000 == 0):
         step = sampling_rate // 16000
@@ -203,7 +185,7 @@ def get_speech_timestamps_sequence(audio,
             "Currently silero VAD models support 8000 and 16000 (or multiply of 16000) sample rates"
         )
 
-    audio_length_samples = audio.numel() if use_tensor else audio.size
+    audio_length_samples = audio.size
     speech_probs = model.audio_forward(audio, sampling_rate=sampling_rate, max_frames=max_frames)
     if hasattr(speech_probs, "tolist"):
         speech_probs = speech_probs.tolist()
