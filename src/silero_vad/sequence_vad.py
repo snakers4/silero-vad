@@ -91,7 +91,8 @@ class SileroVADSequence:
         Maximum frames per ONNX call. Larger values reduce Python/GIL overhead
         at the cost of more transient memory per call.
     force_onnx_cpu: bool (default - True)
-        Force the CPU execution provider.
+        Force the CPU execution provider. If False, the CUDA execution provider
+        is used when the installed ONNX Runtime has it (``silero-vad[onnx-gpu]``).
     """
 
     def __init__(self,
@@ -108,7 +109,10 @@ class SileroVADSequence:
         options = ort.SessionOptions()
         options.inter_op_num_threads = 1
         options.intra_op_num_threads = 1
-        providers = ["CPUExecutionProvider"] if force_onnx_cpu else None
+        providers = ["CPUExecutionProvider"]
+        # ONNX Runtime uses the CPU alone unless the GPU provider is named.
+        if not force_onnx_cpu and "CUDAExecutionProvider" in ort.get_available_providers():
+            providers.insert(0, "CUDAExecutionProvider")
         self.session = ort.InferenceSession(
             str(path),
             sess_options=options,
