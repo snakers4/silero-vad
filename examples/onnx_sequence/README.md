@@ -50,6 +50,34 @@ You can validate an uncompressed mono PCM16 WAV with `--wav path/to/audio.wav`. 
 
 This example returns frame probabilities. Applications that need speech timestamps should feed those probabilities into their offline timestamp logic; the core `get_speech_timestamps` API remains unchanged.
 
+## Threads
+
+The packaged sequence model can encode blocks of frames on several threads:
+
+```python
+from silero_vad import load_silero_vad, get_speech_timestamps_sequence
+
+model = load_silero_vad(sequence=True, num_threads=4)
+speech_timestamps = get_speech_timestamps_sequence(audio, model)
+```
+
+The encoder (STFT and convolutions) keeps no state between frames, so blocks are encoded on a thread pool. The LSTM and output layer then read the encoded frames in order. The probabilities are array-exact with `num_threads=1`, which stays the default.
+
+This uses two models cut from the sequence model without changing an operator or a weight. Regenerate them after exporting a new sequence model:
+
+```bash
+python examples/onnx_sequence/split.py
+```
+
+Measured on a cloud VM with an Intel Xeon at 2.30 GHz (4 cores, 8 threads), ONNX Runtime 1.16.3 and NumPy 1.26.4, over 18 recordings totalling 18 hours (18 minutes to 8.5 hours each). Timings cover framing and probability inference.
+
+| `num_threads` | Seconds per audio hour | Speedup | CPU seconds per audio hour | Output |
+| ---: | ---: | ---: | ---: | --- |
+| 1 | 8.91 | 1.00x | 8.93 | exact |
+| 2 | 5.23 | 1.70x | 9.29 | exact |
+| 4 | 3.33 | 2.68x | 9.69 | exact |
+| 8 | 3.25 | 2.74x | 15.67 | exact |
+
 ## Reference results
 
 The submitted `run.py` was measured on one pinned AMD Ryzen 5 5600X core with ONNX Runtime 1.27.0 using `CPUExecutionProvider` and one runtime thread. Timings include framing and probability inference; they exclude audio decoding, model export, session creation, and timestamp post-processing. The long input was this [69m20.679s recording](https://www.youtube.com/watch?v=Cdle09QLPLI), decoded once to 16 kHz mono PCM16 before timing.

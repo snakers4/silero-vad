@@ -15,7 +15,17 @@ machine.
 
 The module is intentionally torch-free (only numpy + onnxruntime) so it can be
 imported and used on worker threads without pulling in torch.
+
+With ``num_threads`` > 1 the same computation runs as two graphs cut from the
+sequence model. The encoder (STFT and convolutions) keeps no state between
+frames, so blocks are encoded on a thread pool. The recurrent tail (LSTM and
+output layer) then reads the encoded frames in order, so the probabilities stay
+bit-exact.
 """
+
+import os
+from concurrent.futures import ThreadPoolExecutor
+from itertools import islice
 
 import numpy as np
 
@@ -92,13 +102,19 @@ class SileroVADSequence:
         at the cost of more transient memory per call.
     force_onnx_cpu: bool (default - True)
         Force the CPU execution provider.
+    num_threads: int (default - 1)
+        Threads that encode blocks of frames. With more than one, the encoder
+        and recurrent models next to ``path`` are loaded as well
+        (``*_encoder.onnx`` and ``*_recurrent.onnx``). The probabilities do not
+        depend on this value.
     """
 
     def __init__(self,
                  path: str,
                  sampling_rate: int = 16000,
                  max_frames: int = DEFAULT_MAX_FRAMES,
-                 force_onnx_cpu: bool = True):
+                 force_onnx_cpu: bool = True,
+                 num_threads: int = 1):
         if sampling_rate not in RATE_CONFIG:
             raise ValueError(
                 f"Unsupported sampling_rate {sampling_rate}; supported: {sorted(RATE_CONFIG)}"
@@ -109,13 +125,40 @@ class SileroVADSequence:
         options.inter_op_num_threads = 1
         options.intra_op_num_threads = 1
         providers = ["CPUExecutionProvider"] if force_onnx_cpu else None
-        self.session = ort.InferenceSession(
-            str(path),
-            sess_options=options,
-            providers=providers,
-        )
+
+        def load(model_path):
+            return ort.InferenceSession(
+                str(model_path),
+                sess_options=options,
+                providers=providers,
+            )
+
+        self.session = load(path)
         self.sampling_rate = sampling_rate
         self.max_frames = max_frames
+        self.num_threads = num_threads
+        if num_threads > 1:
+            stem = os.path.splitext(str(path))[0]
+            self.encoder = load(stem + "_encoder.onnx")
+            self.recurrent = load(stem + "_recurrent.onnx")
+
+    def _encode(self, blocks):
+        """Yield the encoder output for each block, in order.
+
+        ``num_threads`` blocks are encoded at a time, so memory stays bounded
+        for recordings of any length.
+        """
+        output_name = self.encoder.get_outputs()[0].name
+
+        def encode(block):
+            return self.encoder.run([output_name], {"input": block})[0]
+
+        with ThreadPoolExecutor(self.num_threads) as pool:
+            while True:
+                group = list(islice(blocks, self.num_threads))
+                if not group:
+                    return
+                yield from pool.map(encode, group)
 
     def audio_forward(self,
                       audio: np.ndarray,
@@ -138,10 +181,15 @@ class SileroVADSequence:
         hidden = np.zeros((1, 1, 128), dtype=np.float32)
         cell = np.zeros((1, 1, 128), dtype=np.float32)
         probabilities = []
-        for block in frame_blocks(audio, frame_samples, context_samples, max_frames):
-            values, hidden, cell = self.session.run(
+        session, input_name = self.session, "input"
+        blocks = frame_blocks(audio, frame_samples, context_samples, max_frames)
+        if self.num_threads > 1:
+            session, input_name = self.recurrent, self.recurrent.get_inputs()[0].name
+            blocks = self._encode(blocks)
+        for block in blocks:
+            values, hidden, cell = session.run(
                 ["speech_probs", "hn", "cn"],
-                {"input": block, "h": hidden, "c": cell},
+                {input_name: block, "h": hidden, "c": cell},
             )
             probabilities.append(values)
         if not probabilities:

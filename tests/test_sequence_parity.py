@@ -8,11 +8,15 @@ Run with: pytest tests/test_sequence_parity.py
 """
 import functools
 import os
+import shutil
+import subprocess
+import sys
 
 import numpy as np
 import pytest
 import soundfile as sf
 
+import silero_vad
 from silero_vad import (
     load_silero_vad,
     get_speech_timestamps,
@@ -97,3 +101,30 @@ def test_multichannel_audio_is_rejected_like_stock():
             get_speech_timestamps(stereo, stock, sampling_rate=16000)
         with pytest.raises(ValueError, match="More than one dimension"):
             get_speech_timestamps_sequence(stereo, seq, sampling_rate=16000)
+
+
+@pytest.mark.parametrize("num_threads,max_frames", [(2, 512), (3, 7), (8, 1), (4, 100000)])
+def test_threaded_probabilities_are_bit_exact(num_threads, max_frames):
+    _, seq = _load_models()
+    threaded = load_silero_vad(sequence=True, num_threads=num_threads, max_frames=max_frames)
+    for wav in WAVS:
+        audio = read_audio(wav, sampling_rate=16000)
+        assert np.array_equal(threaded.audio_forward(audio), seq.audio_forward(audio)), os.path.basename(wav)
+        assert get_speech_timestamps_sequence(audio, threaded) == get_speech_timestamps_sequence(audio, seq)
+
+    audio = read_audio(WAVS[0], sampling_rate=16000)
+    for samples in (audio[:0], audio[:300], audio[:16000 * 5 + 1]):
+        assert np.array_equal(threaded.audio_forward(samples), seq.audio_forward(samples))
+
+
+def test_packaged_split_models_match_a_fresh_split(tmp_path):
+    onnx = pytest.importorskip("onnx")
+    packaged = os.path.join(os.path.dirname(silero_vad.__file__), "data")
+    source = shutil.copy(os.path.join(packaged, "silero_vad_16k_sequence.onnx"), str(tmp_path))
+    script = os.path.join(HERE, "..", "examples", "onnx_sequence", "split.py")
+    subprocess.run([sys.executable, script, source], check=True)
+    for name in ("silero_vad_16k_sequence_encoder.onnx", "silero_vad_16k_sequence_recurrent.onnx"):
+        fresh = onnx.load(os.path.join(str(tmp_path), name)).graph
+        shipped = onnx.load(os.path.join(packaged, name)).graph
+        assert list(fresh.node) == list(shipped.node), name
+        assert list(fresh.initializer) == list(shipped.initializer), name
