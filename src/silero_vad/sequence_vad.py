@@ -150,7 +150,7 @@ class SileroVADSequence:
 
 
 def get_speech_timestamps_sequence(audio,
-                                   model: SileroVADSequence,
+                                   model,
                                    threshold: float = 0.5,
                                    sampling_rate: int = 16000,
                                    min_speech_duration_ms: int = 250,
@@ -164,12 +164,12 @@ def get_speech_timestamps_sequence(audio,
                                    min_silence_at_max_speech: int = 98,
                                    use_max_poss_sil_at_max_speech: bool = True,
                                    max_frames: int = None):
-    """Drop-in analogue of ``get_speech_timestamps`` using the sequence model.
+    """Drop-in analogue of ``get_speech_timestamps`` using a sequence model.
 
-    ``model`` must be a ``SileroVADSequence`` (e.g. from
-    ``load_silero_vad(sequence=True)``). Produces the same speech timestamps as
-    the stock streaming path but with the per-frame inference loop replaced by a
-    handful of block-level ONNX calls.
+    ``model`` must be a ``SileroVADSequenceTorch`` (from
+    ``load_silero_vad(sequence=True)``) or ``SileroVADSequence`` (from
+    ``load_silero_vad(onnx=True, sequence=True)``). Produces the same speech
+    timestamps as the stock streaming path without a per-frame Python loop.
     """
     audio = _to_numpy_1d(audio)
 
@@ -187,6 +187,8 @@ def get_speech_timestamps_sequence(audio,
 
     audio_length_samples = audio.size
     speech_probs = model.audio_forward(audio, sampling_rate=sampling_rate, max_frames=max_frames)
+    if hasattr(speech_probs, "tolist"):
+        speech_probs = speech_probs.tolist()
 
     return get_speech_timestamps_from_probs(
         speech_probs,

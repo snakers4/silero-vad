@@ -57,6 +57,9 @@ onnx-gpu = [
     "onnxruntime-gpu>=1.16.1",
     "numpy",
 ]
+sequence-torch = [
+    "numpy",
+]
 all = [
     "silero-vad[audio,codec,onnx-cpu]",
     "numpy",
