@@ -4,7 +4,7 @@ torch.set_num_threads(1)
 
 
 def load_silero_vad(onnx=False, opset_version=16, sequence=False,
-                    sampling_rate=16000, max_frames=512):
+                    sampling_rate=16000, max_frames=512, device=None):
     available_ops = [15, 16]
     if onnx and opset_version not in available_ops:
         raise Exception(f'Available ONNX opset_version: {available_ops}')
@@ -40,10 +40,11 @@ def load_silero_vad(onnx=False, opset_version=16, sequence=False,
     elif sequence:
         from .sequence_vad_torch import SileroVADSequenceTorch
         model = SileroVADSequenceTorch(str(model_file_path), sampling_rate=sampling_rate,
-                                       max_frames=max_frames)
+                                       max_frames=max_frames, device=device)
     elif onnx:
         model = OnnxWrapper(str(model_file_path), force_onnx_cpu=True)
     else:
-        model = init_jit_model(model_file_path)
+        jit_device = torch.device('cpu') if device is None else torch.device(device)
+        model = init_jit_model(model_file_path, device=jit_device)
 
     return model

@@ -25,6 +25,8 @@ TORCH_RATE_CONFIG = {
 STATE_SIZE = 128
 # Default max frames per conv/LSTM block. 512 frames ~= 16.4 s at 16 kHz.
 DEFAULT_MAX_FRAMES = 512
+# CUDA ReflectionPad1d and cuDNN LSTM both cap the batch dimension at 65,535.
+MAX_BLOCK_FRAMES = 65535
 
 
 class _STFT(nn.Module):
@@ -60,6 +62,7 @@ class _SequenceVadModule(nn.Module):
         self.context_samples = context_samples
         self.window_samples = frame_samples + context_samples
         self.state_size = STATE_SIZE
+        self.max_block_frames = MAX_BLOCK_FRAMES
 
         input_channels = int(sample_rate / 125) + 1
         self.stft = _STFT(sample_rate)
@@ -75,24 +78,38 @@ class _SequenceVadModule(nn.Module):
         self.output = nn.Conv1d(STATE_SIZE, 1, 1)
 
     def forward(self, audio: torch.Tensor, max_frames: int = DEFAULT_MAX_FRAMES) -> torch.Tensor:
+        target_device = self.output.weight.device
         num_samples = audio.numel()
         if num_samples == 0:
-            return torch.empty(0, dtype=torch.float32, device=audio.device)
+            return torch.empty(0, dtype=torch.float32, device=target_device)
         if max_frames <= 0:
             raise ValueError("max_frames must be positive")
+        if max_frames > self.max_block_frames:
+            max_frames = self.max_block_frames
 
         frame_count = (num_samples + self.frame_samples - 1) // self.frame_samples
-        pad_right = frame_count * self.frame_samples - num_samples
-        padded = F.pad(audio, (self.context_samples, pad_right))
-        all_frames = padded.unfold(0, self.window_samples, self.frame_samples)
 
-        hidden = torch.zeros((1, 1, self.state_size), dtype=audio.dtype, device=audio.device)
-        cell = torch.zeros((1, 1, self.state_size), dtype=audio.dtype, device=audio.device)
+        hidden = torch.zeros((1, 1, self.state_size), dtype=torch.float32, device=target_device)
+        cell = torch.zeros((1, 1, self.state_size), dtype=torch.float32, device=target_device)
         probs: List[torch.Tensor] = []
 
         for first_frame in range(0, frame_count, max_frames):
             end_frame = min(first_frame + max_frames, frame_count)
-            block = all_frames[first_frame:end_frame].contiguous()
+            start_sample = first_frame * self.frame_samples - self.context_samples
+            end_sample = end_frame * self.frame_samples
+
+            pad_left = -start_sample if start_sample < 0 else 0
+            src_start = start_sample if start_sample > 0 else 0
+            src_end = end_sample if end_sample < num_samples else num_samples
+            pad_right = end_sample - num_samples if end_sample > num_samples else 0
+
+            chunk = audio[src_start:src_end]
+            if chunk.device != target_device or chunk.dtype != torch.float32:
+                chunk = chunk.to(device=target_device, dtype=torch.float32)
+            if pad_left > 0 or pad_right > 0:
+                chunk = F.pad(chunk, (pad_left, pad_right))
+
+            block = chunk.unfold(0, self.window_samples, self.frame_samples).contiguous()
             encoded = self.stft(block)
             for layer in self.encoder:
                 encoded = F.relu(layer(encoded))
@@ -154,23 +171,24 @@ def _load_weights(
     model.load_state_dict(remapped, strict=True)
 
 
-def _to_torch_1d(audio, device: torch.device) -> torch.Tensor:
-    """Convert audio (torch.Tensor, numpy array, or sequence) to 1-D float32."""
+def _to_torch_1d(audio) -> torch.Tensor:
+    """Convert audio (torch.Tensor, numpy array, or sequence) to a 1-D tensor.
+
+    Leaves ``audio`` on its current device and dtype so ``_SequenceVadModule``
+    can stream blocks onto the model device without staging the entire
+    recording in device memory.
+    """
     if isinstance(audio, torch.Tensor):
         tensor = audio.detach()
     else:
         tensor = torch.as_tensor(audio)
-    if tensor.dtype != torch.float32:
-        tensor = tensor.to(dtype=torch.float32)
-    if tensor.device != device:
-        tensor = tensor.to(device=device)
     while tensor.ndim > 1 and tensor.shape[0] == 1:
         tensor = tensor[0]
     if tensor.ndim > 1:
         raise ValueError(
             "More than one dimension in audio. Are you trying to process audio with 2 channels?"
         )
-    return tensor.reshape(-1).contiguous()
+    return tensor.reshape(-1)
 
 
 class SileroVADSequenceTorch:
@@ -232,6 +250,6 @@ class SileroVADSequenceTorch:
         if max_frames is None:
             max_frames = self.max_frames
 
-        tensor = _to_torch_1d(audio, self.device)
+        tensor = _to_torch_1d(audio)
         with torch.inference_mode():
             return self.model(tensor, max_frames)
