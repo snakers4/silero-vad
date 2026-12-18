@@ -13,6 +13,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from conftest import requires_onnx_cuda
+
 from silero_vad import (
     load_silero_vad,
     get_speech_timestamps,
@@ -97,3 +99,36 @@ def test_multichannel_audio_is_rejected_like_stock():
             get_speech_timestamps(stereo, stock, sampling_rate=16000)
         with pytest.raises(ValueError, match="More than one dimension"):
             get_speech_timestamps_sequence(stereo, seq, sampling_rate=16000)
+
+
+class _RecordingSession:
+    def __init__(self, path, sess_options=None, providers=None):
+        self.providers = providers
+
+
+@pytest.mark.parametrize("available,force_onnx_cpu,expected", [
+    (["CUDAExecutionProvider", "CPUExecutionProvider"], True,
+     ["CPUExecutionProvider"]),
+    (["CUDAExecutionProvider", "CPUExecutionProvider"], False,
+     ["CUDAExecutionProvider", "CPUExecutionProvider"]),
+    (["CPUExecutionProvider"], False,
+     ["CPUExecutionProvider"]),
+])
+def test_sequence_providers_follow_force_onnx_cpu(monkeypatch, available, force_onnx_cpu, expected):
+    import onnxruntime
+
+    monkeypatch.setattr(onnxruntime, "get_available_providers", lambda: available)
+    monkeypatch.setattr(onnxruntime, "InferenceSession", _RecordingSession)
+    model = load_silero_vad(sequence=True, force_onnx_cpu=force_onnx_cpu)
+    assert model.session.providers == expected
+
+
+@requires_onnx_cuda
+def test_sequence_on_cuda_matches_cpu():
+    _, seq = _load_models()
+    cuda = load_silero_vad(sequence=True, force_onnx_cpu=False)
+    assert cuda.session.get_providers()[0] == "CUDAExecutionProvider"
+    audio = read_audio(WAVS[0], sampling_rate=16000)
+    np.testing.assert_allclose(cuda.audio_forward(audio), seq.audio_forward(audio), atol=1e-3)
+    assert (get_speech_timestamps_sequence(audio, cuda, sampling_rate=16000)
+            == get_speech_timestamps_sequence(audio, seq, sampling_rate=16000))

@@ -45,6 +45,34 @@ requires_torchcodec = pytest.mark.skipif(
 )
 
 
+def _onnx_cuda_works():
+    """Whether ONNX Runtime can actually run a session on a GPU here.
+
+    The GPU build lists the CUDA provider on any machine, and falls back to the
+    CPU when the GPU or its libraries are missing, so open a real session and
+    see where it landed.
+    """
+    try:
+        import onnxruntime
+        import silero_vad
+
+        if "CUDAExecutionProvider" not in onnxruntime.get_available_providers():
+            return False
+        model = os.path.join(os.path.dirname(silero_vad.__file__),
+                             "data", "silero_vad_16k_sequence.onnx")
+        session = onnxruntime.InferenceSession(
+            model, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+    except Exception:
+        return False
+    return session.get_providers()[0] == "CUDAExecutionProvider"
+
+
+requires_onnx_cuda = pytest.mark.skipif(
+    not _onnx_cuda_works(),
+    reason="ONNX Runtime cannot run on a GPU here",
+)
+
+
 @pytest.fixture
 def without_torchaudio(monkeypatch):
     """Make `import torchaudio` fail, as if it were not installed."""
