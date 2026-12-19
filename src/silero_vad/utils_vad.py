@@ -549,7 +549,8 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
                 continue
             else:
                 current_speech['end'] = temp_end
-                if (current_speech['end'] - current_speech['start']) > min_speech_samples:
+                duration = current_speech['end'] - current_speech['start']
+                if duration > 0 and duration >= min_speech_samples:
                     speeches.append(current_speech)
                 current_speech = {}
                 prev_end = next_start = temp_end = 0
@@ -557,9 +558,11 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
                 possible_ends = []
                 continue
 
-    if current_speech and (audio_length_samples - current_speech['start']) > min_speech_samples:
-        current_speech['end'] = audio_length_samples
-        speeches.append(current_speech)
+    if current_speech:
+        duration = audio_length_samples - current_speech['start']
+        if duration > 0 and duration >= min_speech_samples:
+            current_speech['end'] = audio_length_samples
+            speeches.append(current_speech)
 
     for i, speech in enumerate(speeches):
         if i == 0:
