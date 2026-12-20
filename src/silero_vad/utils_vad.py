@@ -686,7 +686,7 @@ class VADIterator:
             if self.current_sample - self.temp_end < self.min_silence_samples:
                 return None
             else:
-                speech_end = self.temp_end + self.speech_pad_samples - window_size_samples
+                speech_end = min(self.current_sample, self.temp_end + self.speech_pad_samples - window_size_samples)
                 self.temp_end = 0
                 self.triggered = False
                 self.last_speech_end = speech_end

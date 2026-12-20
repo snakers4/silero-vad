@@ -56,3 +56,50 @@ def test_vad_iterator_segments_do_not_overlap(onnx, speech_pad_ms, min_silence_d
     assert len(starts) in (len(ends), len(ends) + 1)
     for end, next_start in zip(ends, starts[1:]):
         assert next_start >= end
+
+
+@pytest.mark.parametrize("speech_pad_ms,min_silence_duration_ms", [(100, 0), (200, 100)])
+def test_vad_iterator_timestamps_stay_within_streamed_samples(speech_pad_ms, min_silence_duration_ms):
+    # When speech_pad_ms > min_silence_duration_ms, padding the end of a segment
+    # must not emit a timestamp past the audio streamed so far (self.current_sample).
+    class _StubModel:
+        def __init__(self, probs):
+            self._probs = iter(probs)
+
+        def reset_states(self):
+            pass
+
+        def __call__(self, x, sr):
+            return torch.tensor(next(self._probs), dtype=torch.float32)
+
+    probs = [0.9, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0]
+    vad_iterator = VADIterator(
+        _StubModel(probs),
+        speech_pad_ms=speech_pad_ms,
+        min_silence_duration_ms=min_silence_duration_ms,
+    )
+    chunk = torch.zeros(512, dtype=torch.float32)
+    seen = 0
+    events = []
+    for _ in probs:
+        seen += 512
+        event = vad_iterator(chunk)
+        if event is not None:
+            ts = event['start'] if 'start' in event else event['end']
+            assert ts <= seen, f"Emitted {event} past streamed samples {seen}"
+            events.append(event)
+
+    assert any('end' in e for e in events)
+
+    # Also verify on the real model and test audio with speech_pad_ms > min_silence_duration_ms.
+    real_vad = VADIterator(
+        load_silero_vad(onnx=False),
+        speech_pad_ms=speech_pad_ms,
+        min_silence_duration_ms=min_silence_duration_ms,
+    )
+    audio = _read_wav(WAV)
+    for i in range(0, len(audio) - 511, 512):
+        event = real_vad(audio[i:i + 512])
+        if event is not None:
+            ts = event['start'] if 'start' in event else event['end']
+            assert ts <= i + 512
