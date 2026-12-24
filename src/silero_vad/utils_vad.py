@@ -277,6 +277,20 @@ def make_visualization(probs, step):
                  colormap='tab20')
 
 
+def _speech_pad_samples(sampling_rate: int,
+                        speech_pad_ms: int,
+                        speech_pad_start_ms: int = None,
+                        speech_pad_end_ms: int = None):
+    """Resolve the start / end padding in samples; each one defaults to speech_pad_ms."""
+    if speech_pad_start_ms is None:
+        speech_pad_start_ms = speech_pad_ms
+    elif speech_pad_start_ms < 0:
+        raise ValueError("speech_pad_start_ms must not be negative")
+    if speech_pad_end_ms is None:
+        speech_pad_end_ms = speech_pad_ms
+    return sampling_rate * speech_pad_start_ms / 1000, sampling_rate * speech_pad_end_ms / 1000
+
+
 @torch.no_grad()
 def get_speech_timestamps(audio: torch.Tensor,
                           model,
@@ -293,7 +307,9 @@ def get_speech_timestamps(audio: torch.Tensor,
                           neg_threshold: float = None,
                           window_size_samples: int = 512,
                           min_silence_at_max_speech: int = 98,
-                          use_max_poss_sil_at_max_speech: bool = True):
+                          use_max_poss_sil_at_max_speech: bool = True,
+                          speech_pad_start_ms: int = None,
+                          speech_pad_end_ms: int = None):
 
     """
     This method is used for splitting long audios into speech chunks using silero VAD
@@ -325,6 +341,13 @@ def get_speech_timestamps(audio: torch.Tensor,
 
     speech_pad_ms: int (default - 30 milliseconds)
         Final speech chunks are padded by speech_pad_ms each side
+
+    speech_pad_start_ms: int (default - speech_pad_ms)
+        Padding added before the start of each speech chunk. Must not be negative
+
+    speech_pad_end_ms: int (default - speech_pad_ms)
+        Padding added after the end of each speech chunk. May be negative to trim the chunk end,
+        which compensates for the VAD needing a few frames of silence to detect the end of speech
 
     return_seconds: bool (default - False)
         whether return timestamps in seconds (default - samples)
@@ -407,6 +430,8 @@ def get_speech_timestamps(audio: torch.Tensor,
         max_speech_duration_s=max_speech_duration_s,
         min_silence_duration_ms=min_silence_duration_ms,
         speech_pad_ms=speech_pad_ms,
+        speech_pad_start_ms=speech_pad_start_ms,
+        speech_pad_end_ms=speech_pad_end_ms,
         return_seconds=return_seconds,
         time_resolution=time_resolution,
         visualize_probs=visualize_probs,
@@ -432,7 +457,9 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
                                      min_silence_at_max_speech: int = 98,
                                      use_max_poss_sil_at_max_speech: bool = True,
                                      audio_length_samples: int = None,
-                                     step: int = 1):
+                                     step: int = 1,
+                                     speech_pad_start_ms: int = None,
+                                     speech_pad_end_ms: int = None):
     """
     Convert a sequence of per-frame speech probabilities into speech timestamps.
 
@@ -463,8 +490,9 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
         audio_length_samples = len(speech_probs) * window_size_samples
 
     min_speech_samples = sampling_rate * min_speech_duration_ms / 1000
-    speech_pad_samples = sampling_rate * speech_pad_ms / 1000
-    max_speech_samples = sampling_rate * max_speech_duration_s - window_size_samples - 2 * speech_pad_samples
+    speech_pad_start_samples, speech_pad_end_samples = _speech_pad_samples(
+        sampling_rate, speech_pad_ms, speech_pad_start_ms, speech_pad_end_ms)
+    max_speech_samples = sampling_rate * max_speech_duration_s - window_size_samples - speech_pad_start_samples - speech_pad_end_samples
     min_silence_samples = sampling_rate * min_silence_duration_ms / 1000
     min_silence_samples_at_max_speech = sampling_rate * min_silence_at_max_speech / 1000
 
@@ -563,17 +591,19 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
 
     for i, speech in enumerate(speeches):
         if i == 0:
-            speech['start'] = int(max(0, speech['start'] - speech_pad_samples))
+            speech['start'] = int(max(0, speech['start'] - speech_pad_start_samples))
         if i != len(speeches) - 1:
             silence_duration = speeches[i+1]['start'] - speech['end']
-            if silence_duration < 2 * speech_pad_samples:
-                speech['end'] += int(silence_duration // 2)
-                speeches[i+1]['start'] = int(max(0, speeches[i+1]['start'] - silence_duration // 2))
+            if speech_pad_end_samples > 0 and silence_duration < speech_pad_start_samples + speech_pad_end_samples:
+                # pads would overlap: split the silence between them in proportion to the pads
+                end_share = int(silence_duration * speech_pad_end_samples // (speech_pad_start_samples + speech_pad_end_samples))
+                speech['end'] += end_share
+                speeches[i+1]['start'] = int(max(0, speeches[i+1]['start'] - (silence_duration - end_share)))
             else:
-                speech['end'] = int(min(audio_length_samples, speech['end'] + speech_pad_samples))
-                speeches[i+1]['start'] = int(max(0, speeches[i+1]['start'] - speech_pad_samples))
+                speech['end'] = int(max(speech['start'] + 1, speech['end'] + speech_pad_end_samples))
+                speeches[i+1]['start'] = int(max(speech['end'], speeches[i+1]['start'] - speech_pad_start_samples))
         else:
-            speech['end'] = int(min(audio_length_samples, speech['end'] + speech_pad_samples))
+            speech['end'] = int(max(speech['start'] + 1, min(audio_length_samples, speech['end'] + speech_pad_end_samples)))
 
     if return_seconds:
         audio_length_seconds = audio_length_samples / sampling_rate
@@ -598,7 +628,9 @@ class VADIterator:
                  sampling_rate: int = 16000,
                  min_silence_duration_ms: int = 100,
                  speech_pad_ms: int = 30,
-                 neg_threshold: float = None
+                 neg_threshold: float = None,
+                 speech_pad_start_ms: int = None,
+                 speech_pad_end_ms: int = None
                  ):
 
         """
@@ -623,6 +655,12 @@ class VADIterator:
 
         neg_threshold: float (default = max(threshold - 0.15, 0.01))
             Negative threshold (noise or exit threshold). If model's current state is SPEECH, values BELOW this value are considered as NON-SPEECH.
+
+        speech_pad_start_ms: int (default - speech_pad_ms)
+            Padding added before the start of each speech chunk. Must not be negative
+
+        speech_pad_end_ms: int (default - speech_pad_ms)
+            Padding added after the end of each speech chunk. May be negative to trim the chunk end
         """
 
         self.model = model
@@ -636,7 +674,8 @@ class VADIterator:
             raise ValueError('VADIterator does not support sampling rates other than [8000, 16000]')
 
         self.min_silence_samples = sampling_rate * min_silence_duration_ms / 1000
-        self.speech_pad_samples = sampling_rate * speech_pad_ms / 1000
+        self.speech_pad_start_samples, self.speech_pad_end_samples = _speech_pad_samples(
+            sampling_rate, speech_pad_ms, speech_pad_start_ms, speech_pad_end_ms)
         self.reset_states()
 
     def reset_states(self):
@@ -645,6 +684,7 @@ class VADIterator:
         self.triggered = False
         self.temp_end = 0
         self.current_sample = 0
+        self.speech_start = 0
         self.last_speech_end = 0
 
     @torch.no_grad()
@@ -677,7 +717,8 @@ class VADIterator:
         if (speech_prob >= self.threshold) and not self.triggered:
             self.triggered = True
             # the left pad must not reach back into the previous segment
-            speech_start = max(self.last_speech_end, self.current_sample - self.speech_pad_samples - window_size_samples)
+            speech_start = max(self.last_speech_end, self.current_sample - self.speech_pad_start_samples - window_size_samples)
+            self.speech_start = speech_start
             return {'start': int(speech_start) if not return_seconds else round(speech_start / self.sampling_rate, time_resolution)}
 
         if (speech_prob < self.neg_threshold) and self.triggered:
@@ -686,7 +727,7 @@ class VADIterator:
             if self.current_sample - self.temp_end < self.min_silence_samples:
                 return None
             else:
-                speech_end = self.temp_end + self.speech_pad_samples - window_size_samples
+                speech_end = max(self.speech_start + 1, self.temp_end + self.speech_pad_end_samples - window_size_samples)
                 self.temp_end = 0
                 self.triggered = False
                 self.last_speech_end = speech_end
