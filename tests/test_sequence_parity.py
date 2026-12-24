@@ -55,6 +55,7 @@ PARAM_SETS = [
     dict(min_speech_duration_ms=100, min_silence_duration_ms=50),
     dict(speech_pad_ms=0),
     dict(speech_pad_ms=100),
+    dict(speech_pad_start_ms=50, speech_pad_end_ms=-20),
     dict(max_speech_duration_s=5.0),
     dict(max_speech_duration_s=5.0, use_max_poss_sil_at_max_speech=False),
     dict(max_speech_duration_s=3.0, min_silence_at_max_speech=50),
