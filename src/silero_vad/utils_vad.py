@@ -458,6 +458,8 @@ def get_speech_timestamps_from_probs(speech_probs: List[float],
     speeches: list of dicts
         list containing ends and beginnings of speech chunks (samples or seconds based on return_seconds)
     """
+    if sampling_rate not in (8000, 16000):
+        raise ValueError("sampling_rate must be 8000 or 16000 for precomputed probabilities")
     window_size_samples = 512 if sampling_rate == 16000 else 256
     if audio_length_samples is None:
         audio_length_samples = len(speech_probs) * window_size_samples
