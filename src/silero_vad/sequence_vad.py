@@ -163,7 +163,9 @@ def get_speech_timestamps_sequence(audio,
                                    neg_threshold: float = None,
                                    min_silence_at_max_speech: int = 98,
                                    use_max_poss_sil_at_max_speech: bool = True,
-                                   max_frames: int = None):
+                                   max_frames: int = None,
+                                   speech_pad_start_ms: int = None,
+                                   speech_pad_end_ms: int = None):
     """Drop-in analogue of ``get_speech_timestamps`` using the sequence model.
 
     ``model`` must be a ``SileroVADSequence`` (e.g. from
@@ -196,6 +198,8 @@ def get_speech_timestamps_sequence(audio,
         max_speech_duration_s=max_speech_duration_s,
         min_silence_duration_ms=min_silence_duration_ms,
         speech_pad_ms=speech_pad_ms,
+        speech_pad_start_ms=speech_pad_start_ms,
+        speech_pad_end_ms=speech_pad_end_ms,
         return_seconds=return_seconds,
         time_resolution=time_resolution,
         visualize_probs=visualize_probs,
