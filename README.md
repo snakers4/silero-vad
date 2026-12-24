@@ -103,6 +103,22 @@ speech_timestamps = get_speech_timestamps(
 )
 ```
 
+**Padding speech boundaries**:
+the VAD needs a frame or two of speech to trigger and a few frames of silence to detrigger, so raw (unpadded) chunks start a bit late and end a bit late.
+`speech_pad_ms` (default 30 ms) pads both ends of each chunk.
+To correct the two ends separately, set `speech_pad_start_ms` and `speech_pad_end_ms`. Both default to `speech_pad_ms`.
+`speech_pad_end_ms` may be negative, which trims the chunk end; chunks are clamped so they never invert, overlap, or exceed the audio.
+The same parameters work in `get_speech_timestamps_from_probs`, `get_speech_timestamps_sequence` and `VADIterator`.
+
+```python3
+speech_timestamps = get_speech_timestamps(
+  wav,
+  model,
+  speech_pad_start_ms=50,  # start each chunk 50 ms earlier
+  speech_pad_end_ms=-20,   # end each chunk 20 ms earlier
+)
+```
+
 <br/>
 
 <h2 align="center">Key Features</h2>
