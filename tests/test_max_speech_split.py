@@ -10,6 +10,20 @@ from silero_vad import get_speech_timestamps_from_probs
 WINDOW = 512  # samples per probability at 16 kHz
 
 
+def test_probabilities_reject_unsupported_sample_rate():
+    with pytest.raises(ValueError, match="sampling_rate"):
+        get_speech_timestamps_from_probs([0.9] * 24, sampling_rate=44100)
+
+
+@pytest.mark.parametrize("sampling_rate", [8000, 16000])
+def test_probability_window_duration(sampling_rate):
+    segments = get_speech_timestamps_from_probs(
+        [0.9] * 24, sampling_rate=sampling_rate, speech_pad_ms=0,
+        return_seconds=True, time_resolution=3,
+    )
+    assert segments == [{"start": 0.0, "end": 0.768}]
+
+
 @pytest.mark.parametrize("use_max_poss_sil_at_max_speech", [True, False])
 def test_forced_split_keeps_the_window_it_cuts_at(use_max_poss_sil_at_max_speech):
     # 700 windows of uninterrupted speech and no padding to hide a gap
