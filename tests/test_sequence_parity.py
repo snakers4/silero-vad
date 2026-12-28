@@ -20,6 +20,16 @@ from silero_vad import (
 )
 
 
+@pytest.mark.parametrize("max_frames", [1, 2, 3])
+def test_frame_blocks_context_and_padding(max_frames):
+    from silero_vad.sequence_vad import frame_blocks
+
+    audio = np.arange(1, 12, dtype=np.float32)
+    blocks = list(frame_blocks(audio, frame_samples=4, context_samples=2, max_frames=max_frames))
+    expected = [[0, 0, 1, 2, 3, 4], [3, 4, 5, 6, 7, 8], [7, 8, 9, 10, 11, 0]]
+    np.testing.assert_array_equal(np.concatenate(blocks), expected)
+
+
 def read_audio(path, sampling_rate=16000):
     """Read any soundfile-supported audio as mono float32 at sampling_rate.
 
