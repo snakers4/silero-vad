@@ -42,22 +42,28 @@ def frame_blocks(audio: np.ndarray,
     internal context handling. The final frame is zero-padded to a full frame.
     """
     frame_count = (audio.size + frame_samples - 1) // frame_samples
-    previous_context = np.zeros(context_samples, dtype=np.float32)
     for first_frame in range(0, frame_count, max_frames):
         block_frames = min(max_frames, frame_count - first_frame)
         first_sample = first_frame * frame_samples
         samples = audio[
             first_sample: min(audio.size, (first_frame + block_frames) * frame_samples)
         ]
-        frames = np.zeros((block_frames, frame_samples), dtype=np.float32)
-        frames.reshape(-1)[: samples.size] = samples
+        # Fill the final ONNX input directly, including context across blocks.
+        block = np.empty((block_frames, context_samples + frame_samples), dtype=np.float32)
+        if first_sample:
+            block[0, :context_samples] = audio[first_sample - context_samples:first_sample]
+        else:
+            block[0, :context_samples] = 0
 
-        contexts = np.empty((block_frames, context_samples), dtype=np.float32)
-        contexts[0] = previous_context
+        full_frames, tail = divmod(samples.size, frame_samples)
+        frames = samples[:full_frames * frame_samples].reshape(full_frames, frame_samples)
+        block[:full_frames, context_samples:] = frames
         if block_frames > 1:
-            contexts[1:] = frames[:-1, -context_samples:]
-        previous_context = frames[-1, -context_samples:].copy()
-        yield np.concatenate((contexts, frames), axis=1)
+            block[1:, :context_samples] = frames[:block_frames - 1, -context_samples:]
+        if tail:
+            block[-1, context_samples:context_samples + tail] = samples[-tail:]
+            block[-1, context_samples + tail:] = 0
+        yield block
 
 
 def _to_numpy_1d(audio) -> np.ndarray:
