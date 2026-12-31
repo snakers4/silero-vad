@@ -84,9 +84,9 @@ public class SileroVadDetector {
                 if (numBytesRead <= 0) {
                     break;
                 }
-                // Convert the byte array to a float array
+                // Convert only the samples read, leaving a short final frame zero-padded.
                 float[] audioData = new float[data.length / 2];
-                for (int i = 0; i < audioData.length; i++) {
+                for (int i = 0; i < numBytesRead / 2; i++) {
                     audioData[i] = ((data[i * 2] & 0xff) | (data[i * 2 + 1] << 8)) / 32767.0f;
                 }
 
