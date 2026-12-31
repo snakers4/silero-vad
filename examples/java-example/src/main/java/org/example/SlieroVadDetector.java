@@ -103,7 +103,7 @@ public class SlieroVadDetector {
         // Detect speech start
         if (speechProb >= startThreshold && !triggered) {
             triggered = true;
-            int speechStart = (int) (currentSample - speechPadSamples);
+            int speechStart = (int) (currentSample - windowSizeSamples - speechPadSamples);
             speechStart = Math.max(speechStart, 0);
             Map<String, Double> result = new HashMap<>();
             // Return in seconds or samples based on returnSeconds parameter
@@ -129,7 +129,7 @@ public class SlieroVadDetector {
                 return Collections.emptyMap();
             } else {
                 // Calculate speech end time and reset state
-                int speechEnd = (int) (tempEnd + speechPadSamples);
+                int speechEnd = (int) (tempEnd - windowSizeSamples + speechPadSamples);
                 tempEnd = 0;
                 triggered = false;
                 Map<String, Double> result = new HashMap<>();
